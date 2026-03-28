@@ -1,0 +1,1009 @@
+openapi: 3.0.3
+info:
+  title: Variant 18 User + Personal Warehouse API
+  version: 2.0.0
+  description: |
+    Единая OpenAPI-спецификация для двух FastAPI-сервисов:
+    - user_api_service (порт 8001)
+    - warehouse_api_service (порт 8002)
+
+    JWT-токен получается в user API и передается в warehouse API в заголовке:
+    Authorization: Bearer <token>
+
+    Начиная с этой версии используется SQLite-база app.db.
+    Склад является персональным: все операции с товарами и поступлениями ограничены текущим пользователем из JWT.
+servers:
+  - url: http://localhost:8001
+    description: User API
+  - url: http://localhost:8002
+    description: Warehouse API
+
+tags:
+  - name: Регистрация пользователя
+    description: Регистрация обычных пользователей и администраторов
+  - name: Авторизация пользователя (получение токена)
+    description: Получение JWT-токена
+  - name: Пользователь
+    description: Поиск пользователей
+  - name: Проверка обычного пользователя
+    description: Проверка JWT-токена любого авторизованного пользователя
+  - name: Проверка администратора
+    description: Проверка JWT-токена администратора
+  - name: Товары
+    description: Операции с товарами личного склада пользователя
+  - name: Поступления
+    description: Поступления и история поступлений личного склада пользователя
+
+paths:
+  /api/v1/user/create:
+    post:
+      tags:
+        - Регистрация пользователя
+      summary: Регистрация обычного пользователя
+      description: Создает пользователя с ролью user.
+      servers:
+        - url: http://localhost:8001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreate'
+            examples:
+              regularUser:
+                summary: Пример запроса
+                value:
+                  login: ivan.ivanov
+                  first_name: Иван
+                  last_name: Иванов
+                  email: ivan@gmail.com
+                  password: secret
+      responses:
+        '200':
+          description: Пользователь успешно зарегистрирован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisteredResponse'
+              examples:
+                success:
+                  value:
+                    message: Вы зарегистрированы
+        '400':
+          description: Пользователь уже существует или email уже занят
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                duplicateLogin:
+                  value:
+                    detail: Пользователь уже существует
+                duplicateLoginOrEmail:
+                  value:
+                    detail: Пользователь с таким логином или email уже существует
+        '422':
+          description: Ошибка валидации запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+
+  /api/v1/admin/create:
+    post:
+      tags:
+        - Регистрация пользователя
+      summary: Регистрация администратора
+      description: Создает пользователя с ролью admin.
+      servers:
+        - url: http://localhost:8001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreateAdmin'
+            examples:
+              adminUser:
+                summary: Пример запроса
+                value:
+                  login: admin.market
+                  first_name: Мария
+                  last_name: Админова
+                  email: admin.market@example.com
+                  password: secret
+      responses:
+        '200':
+          description: Администратор успешно зарегистрирован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisteredResponse'
+              examples:
+                success:
+                  value:
+                    message: Вы зарегистрированы
+        '400':
+          description: Пользователь уже существует или email уже занят
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                duplicateLogin:
+                  value:
+                    detail: Пользователь уже существует
+                duplicateLoginOrEmail:
+                  value:
+                    detail: Пользователь с таким логином или email уже существует
+        '422':
+          description: Ошибка валидации запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+
+  /api/v1/login:
+    post:
+      tags:
+        - Авторизация пользователя (получение токена)
+      summary: Получение JWT-токена
+      description: Возвращает JWT-токен, который используется в warehouse API.
+      servers:
+        - url: http://localhost:8001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserLogin'
+            examples:
+              loginRequest:
+                value:
+                  login: admin.market
+                  password: secret
+      responses:
+        '200':
+          description: Токен успешно выдан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+              examples:
+                success:
+                  value:
+                    access_token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.example
+                    token_type: Bearer
+        '401':
+          description: Неверные учетные данные
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidCredentials:
+                  value:
+                    detail: Неверные учетные данные
+        '422':
+          description: Ошибка валидации запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+
+  /api/v1/user/search/login:
+    get:
+      tags:
+        - Пользователь
+      summary: Поиск пользователя по логину
+      servers:
+        - url: http://localhost:8001
+      parameters:
+        - name: login
+          in: query
+          required: true
+          schema:
+            type: string
+          example: admin.user
+          description: Логин пользователя
+      responses:
+        '200':
+          description: Пользователь найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSearchResponse'
+              examples:
+                found:
+                  value:
+                    user:
+                      id: 1
+                      login: admin.user
+                      first_name: Иван
+                      last_name: Админов
+                      email: admin@admin.ru
+                      role: admin
+        '404':
+          description: Пользователь не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                notFound:
+                  value:
+                    detail: Пользователь не существует
+        '422':
+          description: Ошибка валидации query-параметра
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+
+  /api/v1/user/hello:
+    get:
+      tags:
+        - Проверка обычного пользователя
+      summary: Проверка токена пользователя
+      description: Доступно любому авторизованному пользователю.
+      servers:
+        - url: http://localhost:8002
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Токен валиден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelloMessageResponse'
+              examples:
+                success:
+                  value:
+                    message: Привет, admin@admin.ru! Это страница для пользователей.
+        '401':
+          description: Токен истек или некорректен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidToken:
+                  value:
+                    detail: Недействительный токен
+                expiredToken:
+                  value:
+                    detail: Токен истек
+        '403':
+          description: Токен отсутствует
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FastAPISecurityErrorResponse'
+              examples:
+                missingToken:
+                  value:
+                    detail: Not authenticated
+
+  /api/v1/admin/hello:
+    get:
+      tags:
+        - Проверка администратора
+      summary: Проверка токена администратора
+      description: Доступно только пользователю с ролью admin.
+      servers:
+        - url: http://localhost:8002
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Токен валиден и роль admin подтверждена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelloMessageResponse'
+              examples:
+                success:
+                  value:
+                    message: Привет, admin@admin.ru! Это страница для администраторов.
+        '401':
+          description: Токен истек или некорректен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidToken:
+                  value:
+                    detail: Недействительный токен
+                expiredToken:
+                  value:
+                    detail: Токен истек
+        '403':
+          description: Токен отсутствует или недостаточно прав
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ErrorResponse'
+                  - $ref: '#/components/schemas/FastAPISecurityErrorResponse'
+              examples:
+                missingToken:
+                  value:
+                    detail: Not authenticated
+                forbidden:
+                  value:
+                    detail: "Доступ запрещен: требуется роль администратора"
+
+  /api/v1/product/add:
+    post:
+      tags:
+        - Товары
+      summary: Добавление товара в личный склад пользователя
+      description: Создает новый товар с нулевым остатком и пустой историей поступлений в личном складе текущего пользователя.
+      servers:
+        - url: http://localhost:8002
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductCreate'
+            examples:
+              addProduct:
+                value:
+                  id: 5
+                  name: Клавиатура Logitech K380
+      responses:
+        '200':
+          description: Товар успешно создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddProductResponse'
+              examples:
+                success:
+                  value:
+                    message: Товар Клавиатура Logitech K380 успешно добавлен на склад
+                    product:
+                      id: 5
+                      name: Клавиатура Logitech K380
+                      quantity: 0
+                      receipt_history: []
+        '400':
+          description: Товар с таким id или названием уже существует в личном складе пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                duplicate:
+                  value:
+                    detail: Товар с таким id или названием уже существует в вашем складе
+        '401':
+          description: Токен истек или некорректен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidToken:
+                  value:
+                    detail: Недействительный токен
+                expiredToken:
+                  value:
+                    detail: Токен истек
+        '403':
+          description: Токен отсутствует
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FastAPISecurityErrorResponse'
+              examples:
+                missingToken:
+                  value:
+                    detail: Not authenticated
+        '422':
+          description: Ошибка валидации тела запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+
+  /api/v1/product/search:
+    get:
+      tags:
+        - Товары
+      summary: Поиск товара по точному названию в личном складе пользователя
+      servers:
+        - url: http://localhost:8002
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: name
+          in: query
+          required: true
+          schema:
+            type: string
+          example: ноут
+          description: Точное название товара
+      responses:
+        '200':
+          description: Товар найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductRecord'
+              examples:
+                found:
+                  value:
+                    id: 1
+                    name: ноут
+                    quantity: 15
+                    receipt_history:
+                      - name: ноут
+                        quantity: 10
+                        time: 25.03.2026 19:50:14
+        '401':
+          description: Токен истек или некорректен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidToken:
+                  value:
+                    detail: Недействительный токен
+                expiredToken:
+                  value:
+                    detail: Токен истек
+        '403':
+          description: Токен отсутствует
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FastAPISecurityErrorResponse'
+              examples:
+                missingToken:
+                  value:
+                    detail: Not authenticated
+        '404':
+          description: Товар не найден в личном складе пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                notFound:
+                  value:
+                    detail: Такого товара на вашем складе нет
+        '422':
+          description: Ошибка валидации query-параметра
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+
+  /api/v1/product/balances:
+    get:
+      tags:
+        - Товары
+      summary: Получение остатков товаров личного склада пользователя
+      servers:
+        - url: http://localhost:8002
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Список остатков успешно получен
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProductBalance'
+              examples:
+                success:
+                  value:
+                    - id: 1
+                      name: ноут
+                      quantity: 15
+        '401':
+          description: Токен истек или некорректен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Токен отсутствует
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FastAPISecurityErrorResponse'
+
+  /api/v1/receipt/create:
+    post:
+      tags:
+        - Поступления
+      summary: Создание поступления товара в личный склад пользователя
+      description: Увеличивает остаток товара и сохраняет запись в истории поступлений текущего пользователя.
+      servers:
+        - url: http://localhost:8002
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReceiptCreate'
+            examples:
+              receiptRequest:
+                value:
+                  name: ноут
+                  quantity: 5
+      responses:
+        '200':
+          description: Поступление успешно создано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptResponse'
+              examples:
+                success:
+                  value:
+                    message: Поступление товара ноут успешно создано
+                    receipt:
+                      name: ноут
+                      quantity: 5
+                      time: 25.03.2026 20:15:00
+                    current_quantity: 20
+        '400':
+          description: Количество невалидно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidQuantity:
+                  value:
+                    detail: Значение количества товара должно быть строго больше 0
+        '401':
+          description: Токен истек или некорректен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Токен отсутствует
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FastAPISecurityErrorResponse'
+        '404':
+          description: Товар по названию не найден в личном складе пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                notFound:
+                  value:
+                    detail: На вашем складе товара с таким названием нет
+        '422':
+          description: Ошибка валидации тела запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+
+  /api/v1/receipt/history:
+    get:
+      tags:
+        - Поступления
+      summary: Получение истории поступлений личного склада пользователя
+      servers:
+        - url: http://localhost:8002
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: История поступлений успешно получена
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReceiptItem'
+              examples:
+                success:
+                  value:
+                    - name: ноут
+                      quantity: 10
+                      time: 25.03.2026 19:50:14
+        '401':
+          description: Токен истек или некорректен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Токен отсутствует
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FastAPISecurityErrorResponse'
+
+  /api/v1/product/write_off:
+    post:
+      tags:
+        - Товары
+      summary: Списание товара со склада пользователя
+      description: Уменьшает остаток товара текущего пользователя.
+      servers:
+        - url: http://localhost:8002
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WriteOffCreate'
+            examples:
+              writeOffRequest:
+                value:
+                  name: ноут
+                  quantity: 2
+      responses:
+        '200':
+          description: Товар успешно списан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WriteOffResponse'
+              examples:
+                success:
+                  value:
+                    message: Товар ноут успешно списан со склада
+                    written_off_quantity: 2
+                    current_quantity: 13
+        '400':
+          description: Ошибка бизнес-логики
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidQuantity:
+                  value:
+                    detail: Значение количества товара должно быть строго больше 0
+                outOfStock:
+                  value:
+                    detail: Товар закончился на складе
+                notEnough:
+                  value:
+                    detail: Недостаточно товара на складе для списания
+        '401':
+          description: Токен истек или некорректен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Токен отсутствует
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FastAPISecurityErrorResponse'
+        '404':
+          description: Товар по названию не найден в личном складе пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                notFound:
+                  value:
+                    detail: Такого товара нет на вашем складе
+        '422':
+          description: Ошибка валидации тела запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    RegisteredResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          example: Вы зарегистрированы
+      required: [message]
+
+    LoginResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.example
+        token_type:
+          type: string
+          example: Bearer
+      required: [access_token, token_type]
+
+    HelloMessageResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          example: Привет, admin@admin.ru! Это страница для пользователей.
+      required: [message]
+
+    ErrorResponse:
+      type: object
+      properties:
+        detail:
+          type: string
+          example: Неверные учетные данные
+      required: [detail]
+
+    FastAPISecurityErrorResponse:
+      type: object
+      properties:
+        detail:
+          type: string
+          example: Not authenticated
+      required: [detail]
+
+    ValidationError:
+      type: object
+      properties:
+        loc:
+          type: array
+          items:
+            oneOf:
+              - type: string
+              - type: integer
+        msg:
+          type: string
+        type:
+          type: string
+      required: [loc, msg, type]
+
+    HTTPValidationError:
+      type: object
+      properties:
+        detail:
+          type: array
+          items:
+            $ref: '#/components/schemas/ValidationError'
+      required: [detail]
+
+    UserCreate:
+      type: object
+      properties:
+        login:
+          type: string
+          example: ivan.korolev
+        first_name:
+          type: string
+          example: Иван
+        last_name:
+          type: string
+          example: Иванов
+        email:
+          type: string
+          format: email
+          example: ivan@gmail.com
+        password:
+          type: string
+          example: secret
+      required: [login, first_name, last_name, email, password]
+
+    UserCreateAdmin:
+      type: object
+      properties:
+        login:
+          type: string
+          example: admin.user
+        first_name:
+          type: string
+          example: Иван
+        last_name:
+          type: string
+          example: Админов
+        email:
+          type: string
+          format: email
+          example: admin@admin.ru
+        password:
+          type: string
+          example: secret
+      required: [login, first_name, last_name, email, password]
+
+    UserLogin:
+      type: object
+      properties:
+        login:
+          type: string
+          example: ivan.ivanov
+        password:
+          type: string
+          example: secret
+      required: [login, password]
+
+    UserRecord:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        login:
+          type: string
+          example: admin.user
+        first_name:
+          type: string
+          example: Иван
+        last_name:
+          type: string
+          example: Админов
+        email:
+          type: string
+          format: email
+          example: admin@admin.ru
+        role:
+          type: string
+          enum: [user, admin]
+          example: admin
+      required: [id, login, first_name, last_name, email, role]
+
+    UserSearchResponse:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/UserRecord'
+      required: [user]
+
+    UserSearchListResponse:
+      type: object
+      properties:
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserRecord'
+      required: [users]
+
+    ProductCreate:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 5
+        name:
+          type: string
+          example: Клавиатура Logitech K380
+      required: [id, name]
+
+    ReceiptCreate:
+      type: object
+      properties:
+        name:
+          type: string
+          example: ноут
+        quantity:
+          type: integer
+          example: 10
+      required: [name, quantity]
+
+    WriteOffCreate:
+      type: object
+      properties:
+        name:
+          type: string
+          example: ноут
+        quantity:
+          type: integer
+          example: 2
+      required: [name, quantity]
+
+    ReceiptItem:
+      type: object
+      properties:
+        name:
+          type: string
+          example: ноут
+        quantity:
+          type: integer
+          example: 10
+        time:
+          type: string
+          example: 25.03.2026 19:50:14
+      required: [name, quantity, time]
+
+    ProductRecord:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        name:
+          type: string
+          example: ноут
+        quantity:
+          type: integer
+          example: 15
+        receipt_history:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReceiptItem'
+      required: [id, name, quantity, receipt_history]
+
+    ProductBalance:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        name:
+          type: string
+          example: ноут
+        quantity:
+          type: integer
+          example: 15
+      required: [id, name, quantity]
+
+    AddProductResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          example: Товар Клавиатура Logitech K380 успешно добавлен на склад
+        product:
+          $ref: '#/components/schemas/ProductRecord'
+      required: [message, product]
+
+    ReceiptResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          example: Поступление товара ноут успешно создано
+        receipt:
+          $ref: '#/components/schemas/ReceiptItem'
+        current_quantity:
+          type: integer
+          example: 20
+      required: [message, receipt, current_quantity]
+
+    WriteOffResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          example: Товар ноут успешно списан со склада
+        written_off_quantity:
+          type: integer
+          example: 2
+        current_quantity:
+          type: integer
+          example: 13
+      required: [message, written_off_quantity, current_quantity]
+
+    DeleteProductResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          example: Товар с id 5 успешно удален со склада
+      required: [message]

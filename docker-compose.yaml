@@ -1,0 +1,28 @@
+version: "3.9"
+
+services:
+  user_api_service:
+    build:
+      context: ./user_api_service
+      dockerfile: Dockerfile
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./user_api_service:/app
+      - ./data:/data
+    environment:
+      - PYTHONUNBUFFERED=1
+      - DB_FILE=/data/app.db
+
+  warehouse_api_service:
+    build:
+      context: ./warehouse_api_service
+      dockerfile: Dockerfile
+    ports:
+      - "8002:8002"
+    volumes:
+      - ./warehouse_api_service:/app
+      - ./data:/data
+    environment:
+      - PYTHONUNBUFFERED=1
+      - DB_FILE=/data/app.db
